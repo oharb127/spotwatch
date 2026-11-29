@@ -14,6 +14,8 @@ links to the pay page. Everything is on one page.
 
 ## Publish to the cloud (Render, free)
 
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/oharb127/spotwatch)
+
 1. This folder is already a Git repository with one commit. If you start from a
    fresh copy, run:
    ```
