@@ -12,18 +12,25 @@ links to the pay page. Everything is on one page.
 
 ## Publish to the cloud (Render, free)
 
-1. Create a GitHub account if you don't have one.
-2. In this folder run:
+1. This folder is already a Git repository with one commit. If you start from a
+   fresh copy, run:
    ```
-   git init
+   git init -b main
    git add .
    git commit -m "SpotWatch cloud-ready"
    ```
-   Then create a **new empty repository** on GitHub and run the two commands GitHub
-   shows (`git remote add origin …` and `git push -u origin main`).
-3. On Render: **Dashboard → New → Web Service** → connect that repository.
-   Render detects `render.yaml` automatically. It will install `requirements.txt`
-   and start `uvicorn server:app --host 0.0.0.0 --port $PORT`.
+2. Create a **public GitHub repository** named `spotwatch` (empty, no README), then:
+   ```
+   git remote add origin https://github.com/<your-username>/spotwatch.git
+   git push -u origin main
+   ```
+   With GitHub CLI installed, this is one command instead:
+   ```
+   gh repo create spotwatch --public --source=. --remote=origin --push
+   ```
+3. On Render: **Dashboard → New → Blueprint** → connect that repository → **Apply**.
+   Render reads `render.yaml`, installs `requirements.txt`, and starts
+   `uvicorn server:app --host 0.0.0.0 --port $PORT`.
 4. You get a public HTTPS URL like `https://spotwatch.onrender.com`.
    Open `https://spotwatch.onrender.com/test` and run the three steps.
 
