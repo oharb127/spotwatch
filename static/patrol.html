@@ -15,7 +15,9 @@
 <main class="wrap">
   <div class="page-head">
     <h1>Patrol board</h1>
-    <p>Live status of every parking space. <span class="pill green" id="live" style="vertical-align:middle">Live</span></p>
+    <p>Live status of every parking space.
+      <span class="pill green" id="live" style="vertical-align:middle">Live</span>
+      <span class="pill grey" id="cam" style="vertical-align:middle">Camera offline</span></p>
   </div>
   <div class="grid cards" id="rows"><div class="card muted">Loading spaces…</div></div>
   <div class="card" style="margin-top:16px">
@@ -38,6 +40,7 @@ async function pull(){
   try{
     const L=await (await fetch('/api/spots')).json();
     if(!L.length){$('rows').innerHTML='<div class="card muted">No spaces configured yet.</div>';return;}
+    if(document.activeElement && document.activeElement.matches('#rows input')) return;
     $('rows').innerHTML=L.map(s=>{
       let cls='free',pill='green',label='FREE',msg='Space available',sub='No vehicle detected',pct=0,icon='P';
       if(s.state==='object'){
@@ -59,6 +62,8 @@ async function pull(){
         <div class="spot-top"><div class="spot-id"><div class="spot-icon">${icon}</div><b>Spot ${s.id}</b></div>
           <span class="pill ${pill}">${label}</span></div>
         <p class="spot-msg">${msg}</p><div class="sub">${sub}</div>
+        ${s.plate?`<div class="sub">Plate <b>${s.plate}</b>${s.plate_review?' · <span style="color:var(--amber)">needs check</span>':''}</div>`:''}
+        ${s.plate_review?`<form class="plate-form" onsubmit="confirmPlate(event,${s.id})"><input name="plate" placeholder="Correct plate" autocomplete="off"><button class="btn sm" type="submit">Confirm</button></form>`:''}
         <div class="bar ${pill==='green'?'green':pill==='amber'?'amber':pill==='red'?'red':''}"><i style="width:${pct}%"></i></div>
         <div class="spot-foot"><span>${s.state==='car'?(s.paid?'Session active':'Grace period'):'Idle'}</span>
           <span>${s.session?'Ref '+s.session:'—'}</span></div>
@@ -66,5 +71,25 @@ async function pull(){
     }).join('');
   }catch(e){$('rows').innerHTML='<div class="card muted">Connection lost. Retrying…</div>';}
 }
-pull();setInterval(pull,2000);
+async function confirmPlate(e,sid){
+  e.preventDefault();
+  const plate=e.target.elements.plate.value.trim();
+  if(!plate) return;
+  try{
+    const r=await fetch('/api/spots/'+sid+'/plate',{method:'POST',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify({plate})});
+    if(!r.ok) throw new Error(r.statusText);
+    e.target.elements.plate.value='';
+    pull();
+  }catch(err){alert('Could not save plate: '+err.message);}
+}
+async function camStatus(){
+  try{
+    const d=await (await fetch('/api/device/status')).json();
+    const c=$('cam');
+    c.className='pill '+(d.online?'green':'grey');
+    c.textContent=d.online?`Camera online · ${d.age_s}s ago`:'Camera offline';
+  }catch(e){}
+}
+pull();camStatus();setInterval(pull,2000);setInterval(camStatus,3000);
 </script></body></html>

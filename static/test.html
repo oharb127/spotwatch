@@ -26,7 +26,8 @@
     </section>
 
     <section class="card">
-      <div class="row" style="justify-content:space-between"><b>2 · Real detection</b><span class="pill blue">AI</span></div>
+      <div class="row" style="justify-content:space-between"><b>2 · Real detection</b>
+        <span class="row" style="gap:6px"><span class="pill grey" id="device-pill">Camera offline</span><span class="pill blue">AI</span></span></div>
       <p class="small muted" style="margin:8px 0 14px">Use your phone camera or a photo to check that parked cars are found and passing cars/people are ignored.</p>
       <div class="row">
         <a class="btn sm" href="/camera">Open camera test →</a>
@@ -50,6 +51,7 @@
     <div class="row" style="justify-content:space-between"><b>Activity</b>
       <button class="btn ghost sm" id="reset">Reset everything</button></div>
     <div class="log" id="log" style="margin-top:12px"></div>
+    <div class="sub" id="db-line" style="margin-top:10px">Saved records: loading…</div>
   </section>
 </main>
 <script>
@@ -80,6 +82,21 @@ async function pull(){
         <span class="pill ${cls}">${label}</span></div>`;}).join('');
   }catch(e){$('spots').innerHTML='<div class="muted small">Offline — retrying…</div>';}
 }
+async function savedRecords(){
+  try{
+    const a=await (await fetch('/api/activity')).json();
+    $('db-line').textContent=`Saved (${a.db}): ${a.counts.events} events · ${a.counts.sessions} sessions · ${a.counts.tickets} tickets`;
+  }catch(e){}
+}
+async function deviceStatus(){
+  try{
+    const d=await (await fetch('/api/device/status')).json();
+    const p=$('device-pill');
+    p.className='pill '+(d.online?'green':'grey');
+    p.textContent=d.online?`Camera online · ${d.age_s}s ago · ${d.frames} frames`:'Camera offline';
+    p.title=d.device?`${d.device}: ${JSON.stringify(d.last_states||{})}`:'';
+  }catch(e){$('device-pill').textContent='Camera status unavailable';}
+}
 log('Test centre ready. Start with step 1 or 2.');
-pull();setInterval(pull,2000);
+pull();deviceStatus();savedRecords();setInterval(pull,2000);setInterval(deviceStatus,3000);setInterval(savedRecords,5000);
 </script></body></html>

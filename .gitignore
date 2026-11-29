@@ -6,6 +6,9 @@ cert.pem
 calibration.json
 vision_config.json
 zones.json
+device_config.json
+spotwatch.db
+spotwatch.db-*
 *.jpg
 *.png
 test_*.py

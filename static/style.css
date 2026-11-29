@@ -111,6 +111,8 @@ label.field{display:flex;flex-direction:column;gap:5px;font-size:12px;font-weigh
 label.field input{padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2);color:var(--ink);width:100%}
 label.check{display:inline-flex;align-items:center;gap:8px;font-size:14px;color:var(--muted);font-weight:600;cursor:pointer}
 label.check input{width:17px;height:17px;accent-color:var(--primary)}
+.plate-form{display:flex;gap:8px;margin-top:10px}
+.plate-form input{flex:1;min-width:0;padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2);color:var(--ink)}
 
 /* camera */
 .stage{position:relative;background:#0b1220;border-radius:14px;overflow:hidden;aspect-ratio:16/9}

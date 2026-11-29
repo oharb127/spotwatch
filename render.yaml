@@ -18,3 +18,7 @@ services:
         value: "120"
       - key: WARN_S
         value: "300"
+      - key: DEVICE_TOKEN
+        sync: false
+      - key: PLATE_MIN_CONF
+        value: "0.80"
