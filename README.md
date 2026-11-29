@@ -1,5 +1,7 @@
 # SpotWatch
 
+A ticket parking machine to detect parked cars.
+
 One Python program (FastAPI) with a clean, mobile-first UI. It watches two fixed
 parking spaces (P1, P2) and reports **empty / car / object**. Runs locally or as a
 single free web service on Render.
