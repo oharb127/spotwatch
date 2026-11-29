@@ -100,6 +100,29 @@ curl -X POST https://spotwatch.onrender.com/api/device/frame \
   -F device_id=parking-machine-1 -F image=@frame.jpg
 ```
 
+### Use your phone as the camera (no camera purchase)
+
+Any old phone can be the built-in camera. On Android, install a free IP-camera app
+such as **IP Webcam**, start the server, and note the LAN address it shows, for
+example `http://192.168.1.50:8080`. The snapshot URL is usually that address plus
+`/shot.jpg`. On iPhone, use an app that exposes an MJPEG/RTSP or snapshot URL.
+
+1. Put the phone where the built-in camera would point and keep it charging.
+2. Connect the phone and the machine to the same Wi-Fi/LAN.
+3. On the machine, either add `"snapshot"` to `device_config.json`:
+   ```json
+   "snapshot": "http://192.168.1.50:8080/shot.jpg"
+   ```
+   or pass it directly:
+   ```
+   python device_agent.py --snapshot http://192.168.1.50:8080/shot.jpg --fps 3
+   ```
+4. The phone does **not** need HTTPS or a public URL — only the machine talks to
+   it locally, and the machine sends frames to SpotWatch over HTTPS.
+
+If the app gives an RTSP URL instead, use `--camera rtsp://...` rather than
+`--snapshot`. Both paths end in the same YOLO occupancy check.
+
 If the machine later runs its own detector, it can skip frames and send only
 occupancy events to `POST /api/device/state` with the same token:
 ```

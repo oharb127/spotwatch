@@ -8,6 +8,7 @@ Examples
 --------
   python device_agent.py                       # camera index 0, 4 fps
   python device_agent.py --camera rtsp://...   # IP camera stream
+  python device_agent.py --snapshot http://192.168.1.50:8080/shot.jpg   # phone camera
   python device_agent.py --image test_parked.png --once --still
 """
 from __future__ import annotations
@@ -22,6 +23,7 @@ from pathlib import Path
 
 import cv2
 import httpx
+import numpy as np
 
 HERE = Path(__file__).resolve().parent
 CONFIG_FILE = HERE / "device_config.json"
@@ -35,6 +37,7 @@ DEFAULTS = {
     "width": 1280,
     "height": 720,
     "image": "",
+    "snapshot": "",
     "verify_ssl": True,
     "timeout": 30,
 }
@@ -50,6 +53,7 @@ def load_config(argv=None) -> dict:
     p.add_argument("--width", type=int, help="requested capture width")
     p.add_argument("--height", type=int, help="requested capture height")
     p.add_argument("--image", help="use a still image instead of a camera (testing)")
+    p.add_argument("--snapshot", help="JPEG snapshot URL from a phone/IP camera app")
     p.add_argument("--once", action="store_true", help="send one frame and exit")
     p.add_argument("--still", action="store_true", help="test mode: skip motion debounce")
     p.add_argument("--insecure", action="store_true", help="skip TLS verification (testing only)")
@@ -67,7 +71,7 @@ def load_config(argv=None) -> dict:
     cfg["url"] = os.getenv("SPOTWATCH_URL", cfg["url"])
     for key, val in (("url", a.url), ("token", a.token), ("device_id", a.device),
                      ("camera", a.camera), ("fps", a.fps), ("width", a.width),
-                     ("height", a.height), ("image", a.image)):
+                     ("height", a.height), ("image", a.image), ("snapshot", a.snapshot)):
         if val is not None:
             cfg[key] = val
     if a.insecure:
@@ -79,7 +83,7 @@ def load_config(argv=None) -> dict:
 
 
 def open_camera(cfg: dict):
-    if cfg["image"]:
+    if cfg["image"] or cfg["snapshot"]:
         return None
     cam = str(cfg["camera"])
     cap = cv2.VideoCapture(int(cam) if cam.isdigit() else cam)
@@ -90,7 +94,16 @@ def open_camera(cfg: dict):
     return cap
 
 
-def read_frame(cap, cfg: dict):
+def read_frame(cap, cfg: dict, client=None):
+    if cfg["snapshot"]:
+        if client is None:
+            raise RuntimeError("snapshot mode needs an HTTP client")
+        r = client.get(cfg["snapshot"], timeout=min(10, float(cfg["timeout"])))
+        r.raise_for_status()
+        img = cv2.imdecode(np.frombuffer(r.content, np.uint8), cv2.IMREAD_COLOR)
+        if img is None:
+            raise RuntimeError(f"snapshot URL did not return an image: {cfg['snapshot']}")
+        return img
     if cap is None:
         img = cv2.imread(cfg["image"])
         if img is None:
@@ -124,7 +137,7 @@ def main(argv=None):
     cap = open_camera(cfg)
     client = httpx.Client(verify=bool(cfg["verify_ssl"]))
     interval = 1.0 / max(0.1, float(cfg["fps"]))
-    source = cfg["image"] or f"camera {cfg['camera']}"
+    source = cfg["snapshot"] or cfg["image"] or f"camera {cfg['camera']}"
 
     print(f"SpotWatch device '{cfg['device_id']}' -> {cfg['url']}")
     print(f"Source: {source} | {cfg['fps']} fps | token configured: yes")
@@ -135,7 +148,7 @@ def main(argv=None):
         while True:
             started = time.time()
             try:
-                result = upload(client, cfg, read_frame(cap, cfg), bool(args.still))
+                result = upload(client, cfg, read_frame(cap, cfg, client), bool(args.still))
                 states = " ".join(f"P{k}={v['state']}" for k, v in result["spots"].items())
                 changed = [f"P{k}={v['state']}" for k, v in result["spots"].items() if v["changed"]]
                 print(f"[{time.strftime('%H:%M:%S')}] {states} | {result['ms']} ms"
