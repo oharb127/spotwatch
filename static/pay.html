@@ -1,0 +1,83 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pay for parking · SpotWatch</title><link rel="stylesheet" href="/static/style.css"></head>
+<body>
+<header class="topbar"><div class="topbar-in">
+  <a class="brand" href="/"><i>P</i><span>SpotWatch<small>Parking monitor</small></span></a>
+  <nav class="nav">
+    <a href="/">Patrol</a><a class="active" href="/pay?spot=1">Pay</a>
+    <a href="/camera">Camera</a><a href="/test">Test</a><a href="/sim">Simulator</a>
+  </nav>
+</div></header>
+<main class="wrap" style="max-width:560px">
+  <div class="page-head"><h1>Pay for parking</h1><p>Choose how long you want to stay.</p></div>
+
+  <section class="card center card-pad">
+    <div class="row" style="justify-content:center;gap:10px">
+      <span class="pill grey" id="spot-pill">Spot 1</span><span class="pill grey" id="status-pill">Checking…</span>
+    </div>
+    <div class="big" id="big">--:--</div>
+    <p class="status-line" id="st">Checking the space…</p>
+    <p class="hint" id="hint">Please wait a moment.</p>
+    <div class="bar" id="bar-wrap"><i id="bar"></i></div>
+  </section>
+
+  <section class="card" style="margin-top:16px">
+    <b>Add parking time</b>
+    <div class="row" style="margin-top:12px">
+      <button class="btn pay" data-m="15"><b>15 min</b><span>Short stop</span></button>
+      <button class="btn pay" data-m="30"><b>30 min</b><span>Most common</span></button>
+      <button class="btn pay" data-m="60"><b>1 hour</b><span>Best value</span></button>
+    </div>
+    <div id="msg" class="note" style="display:none"></div>
+  </section>
+
+  <section class="card" style="margin-top:16px">
+    <b>How it works</b>
+    <div class="small muted" style="margin-top:8px;line-height:1.8">
+      1. Park in the marked space.<br>
+      2. Add time above (payment is simulated in this demo).<br>
+      3. Get a reminder before your time ends.
+    </div>
+    <a id="al" hidden target="_blank" rel="noopener" class="btn alt sm" style="margin-top:12px">🔔 Remind me before time ends</a>
+  </section>
+</main>
+<script>
+const id=+(new URLSearchParams(location.search).get('spot')||1);
+const $=x=>document.getElementById(x),big=$('big'),st=$('st'),hint=$('hint'),msg=$('msg');
+$('spot-pill').textContent='Spot '+id;
+const fmt=s=>{s=Math.max(0,Math.round(s));return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');};
+const btns=[...document.querySelectorAll('button[data-m]')];
+function toast(text,bad){msg.textContent=text;msg.style.display='block';msg.style.color=bad?'var(--red)':'var(--primary)';}
+
+async function pull(){
+  try{
+    const s=await (await fetch('/api/spots/'+id)).json(),car=s.state==='car';
+    big.textContent=car?fmt(s.left):'--:--';
+    big.className='big '+(car?(s.left<=0?'red':s.paid?'green':'amber'):'');
+    const pill=$('status-pill');
+    pill.className='pill '+(car?(s.left<=0?'red':s.paid?'green':'amber'):'grey');
+    pill.textContent=car?(s.left<=0?'TIME UP':s.paid?'PAID':'UNPAID'):'FREE';
+    st.textContent=s.state==='empty'?'No car detected in this space.':
+      s.state==='object'?'An object is blocking this space.':
+      s.left<=0?(s.paid?'Your time has ended. Add more time.':'This space is unpaid. Please pay now.'):
+      s.paid?'You are paid. Enjoy your parking.':'Free grace period — pay before it runs out.';
+    hint.textContent=car?'Time remaining in this space.':'Payment opens when a car is detected in the space.';
+    const pct=car&&s.paid?Math.min(100,Math.max(0,s.left/Math.max(1,s.paid_until-s.since)*100)):car?Math.min(100,s.left/2):0;
+    $('bar').style.width=pct+'%';$('bar').style.background=s.left<=0&&car?'var(--red)':s.paid?'var(--green)':'var(--primary)';
+    btns.forEach(b=>b.disabled=!car);
+    const al=$('al');al.hidden=!car;al.href='https://ntfy.sh/'+s.topic;
+  }catch(e){st.textContent='Cannot reach the server.';}
+}
+btns.forEach(b=>b.onclick=async()=>{
+  b.disabled=true;
+  try{
+    const r=await fetch('/api/pay',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({spot:id,minutes:+b.dataset.m})});
+    if(!r.ok){const j=await r.json();toast(j.detail||'Payment failed',true);}
+    else{toast('Added '+b.dataset.m+' minutes. You are paid.');}
+  }catch(e){toast('Payment failed: '+e.message,true);}
+  b.disabled=false;pull();
+});
+pull();setInterval(pull,1000);
+</script></body></html>

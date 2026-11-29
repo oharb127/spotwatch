@@ -1,0 +1,70 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Patrol board · SpotWatch</title><link rel="stylesheet" href="/static/style.css"></head>
+<body>
+<header class="topbar"><div class="topbar-in">
+  <a class="brand" href="/"><i>P</i><span>SpotWatch<small>Parking monitor</small></span></a>
+  <nav class="nav">
+    <a class="active" href="/">Patrol</a>
+    <a href="/pay?spot=1">Pay</a>
+    <a href="/camera">Camera</a>
+    <a href="/test">Test</a>
+    <a href="/sim">Simulator</a>
+  </nav>
+</div></header>
+<main class="wrap">
+  <div class="page-head">
+    <h1>Patrol board</h1>
+    <p>Live status of every parking space. <span class="pill green" id="live" style="vertical-align:middle">Live</span></p>
+  </div>
+  <div class="grid cards" id="rows"><div class="card muted">Loading spaces…</div></div>
+  <div class="card" style="margin-top:16px">
+    <div class="row" style="justify-content:space-between">
+      <div><b>Worker alerts</b><div class="sub" id="topic-line">Loading notification topic…</div></div>
+      <span class="pill grey">ntfy</span>
+    </div>
+  </div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const fmt=s=>{s=Math.max(0,Math.round(s));return Math.floor(s/60)+'m '+String(s%60).padStart(2,'0')+'s';};
+let cfg={grace_s:120};
+fetch('/api/config').then(r=>r.json()).then(c=>{
+  cfg=c;
+  $('topic-line').innerHTML='Subscribe in the ntfy app to <a target="_blank" rel="noopener" href="'+c.ntfy+'/'+c.patrol_topic+'">'+c.patrol_topic+'</a> to get unpaid/expired alerts.';
+}).catch(()=>{});
+
+async function pull(){
+  try{
+    const L=await (await fetch('/api/spots')).json();
+    if(!L.length){$('rows').innerHTML='<div class="card muted">No spaces configured yet.</div>';return;}
+    $('rows').innerHTML=L.map(s=>{
+      let cls='free',pill='green',label='FREE',msg='Space available',sub='No vehicle detected',pct=0,icon='P';
+      if(s.state==='object'){
+        cls='bad';pill='red';label='OBJECT';msg='Space blocked';sub='Something other than a car is here';icon='!';
+      }else if(s.state==='car'){
+        icon='🚗';
+        if(s.left<=0){
+          cls='bad';pill='red';label=s.paid?'EXPIRED':'UNPAID';msg=s.paid?'Time is up':'Payment needed';
+          sub='Driver has '+(s.paid?'overstayed':'not paid');icon='!';
+        }else if(s.paid){
+          cls='car';pill='green';label='PAID';msg='Paid & parked';sub=fmt(s.left)+' remaining';
+          const total=Math.max(1,(s.paid_until-s.since)||3600);pct=Math.min(100,Math.max(0,s.left/total*100));
+        }else{
+          cls='warn';pill='amber';label='GRACE';msg='Awaiting payment';sub=fmt(s.left)+' of free time left';
+          pct=Math.min(100,Math.max(0,s.left/(cfg.grace_s||120)*100));
+        }
+      }
+      return `<article class="card spot ${cls} fade">
+        <div class="spot-top"><div class="spot-id"><div class="spot-icon">${icon}</div><b>Spot ${s.id}</b></div>
+          <span class="pill ${pill}">${label}</span></div>
+        <p class="spot-msg">${msg}</p><div class="sub">${sub}</div>
+        <div class="bar ${pill==='green'?'green':pill==='amber'?'amber':pill==='red'?'red':''}"><i style="width:${pct}%"></i></div>
+        <div class="spot-foot"><span>${s.state==='car'?(s.paid?'Session active':'Grace period'):'Idle'}</span>
+          <span>${s.session?'Ref '+s.session:'—'}</span></div>
+      </article>`;
+    }).join('');
+  }catch(e){$('rows').innerHTML='<div class="card muted">Connection lost. Retrying…</div>';}
+}
+pull();setInterval(pull,2000);
+</script></body></html>

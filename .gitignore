@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+*.pem
+key.pem
+cert.pem
+calibration.json
+vision_config.json
+zones.json
+*.jpg
+*.png
+test_*.py
+make_test_image.py

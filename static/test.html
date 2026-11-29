@@ -1,0 +1,85 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Test centre · SpotWatch</title><link rel="stylesheet" href="/static/style.css"></head>
+<body>
+<header class="topbar"><div class="topbar-in">
+  <a class="brand" href="/"><i>P</i><span>SpotWatch<small>Parking monitor</small></span></a>
+  <nav class="nav">
+    <a href="/">Patrol</a><a href="/pay?spot=1">Pay</a>
+    <a href="/camera">Camera</a><a class="active" href="/test">Test</a><a href="/sim">Simulator</a>
+  </nav>
+</div></header>
+<main class="wrap">
+  <div class="page-head"><h1>Test centre</h1>
+    <p>One page to try the whole demo — no camera needed for steps 1 and 3.</p></div>
+
+  <div class="grid cards">
+    <section class="card">
+      <div class="row" style="justify-content:space-between"><b>1 · Simulate cars</b><span class="pill grey">UI flow</span></div>
+      <p class="small muted" style="margin:8px 0 14px">Pretend a car is parked in each space. Good for testing the board and payments.</p>
+      <div class="row">
+        <button class="btn sm" id="fill">Park cars in P1 + P2</button>
+        <button class="btn alt sm" id="pass">Car passes by</button>
+        <button class="btn alt sm" id="clear">Clear spaces</button>
+      </div>
+      <div class="note">"Car passes by" sends the same occupied state — the app must not start a new session or change the payment.</div>
+    </section>
+
+    <section class="card">
+      <div class="row" style="justify-content:space-between"><b>2 · Real detection</b><span class="pill blue">AI</span></div>
+      <p class="small muted" style="margin:8px 0 14px">Use your phone camera or a photo to check that parked cars are found and passing cars/people are ignored.</p>
+      <div class="row">
+        <a class="btn sm" href="/camera">Open camera test →</a>
+        <a class="btn alt sm" href="/sim">Open 3D simulator</a>
+      </div>
+      <div class="note">A phone needs HTTPS — the public cloud URL already provides it.</div>
+    </section>
+
+    <section class="card">
+      <div class="row" style="justify-content:space-between"><b>3 · Check the result</b><span class="pill green">Live</span></div>
+      <p class="small muted" style="margin:8px 0 14px">Watch the spaces update here, then open the driver page to pay.</p>
+      <div id="spots"></div>
+      <div class="row" style="margin-top:14px">
+        <a class="btn alt sm" href="/">Full patrol board</a>
+        <a class="btn sm" href="/pay?spot=1">Pay for P1</a>
+      </div>
+    </section>
+  </div>
+
+  <section class="card" style="margin-top:16px">
+    <div class="row" style="justify-content:space-between"><b>Activity</b>
+      <button class="btn ghost sm" id="reset">Reset everything</button></div>
+    <div class="log" id="log" style="margin-top:12px"></div>
+  </section>
+</main>
+<script>
+const $=id=>document.getElementById(id),logEl=$('log');
+function log(s){const d=new Date().toTimeString().slice(0,8);logEl.textContent=`[${d}] ${s}\n`+logEl.textContent;logEl.textContent=logEl.textContent.slice(0,6000);}
+async function api(p,opts){const r=await fetch(p,opts);const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.detail||r.statusText);return j;}
+async function push(items,label){
+  try{
+    const r=await api('/api/sim/sync',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({spots:items})});
+    log(`${label}: `+r.map(s=>`P${s.id}=${s.state}${s.session?' (new session '+s.session+')':''}`).join(', '));
+    pull();
+  }catch(e){log(label+' failed: '+e.message);}
+}
+$('fill').onclick=()=>push([{id:1,state:'car'},{id:2,state:'car'}],'Parked cars');
+$('pass').onclick=()=>push([{id:1,state:'car'},{id:2,state:'car'}],'Passing car (states unchanged)');
+$('clear').onclick=()=>push([{id:1,state:'empty'},{id:2,state:'empty'}],'Cleared');
+$('reset').onclick=async()=>{
+  try{await api('/api/vision/reset',{method:'POST'});await push([{id:1,state:'empty'},{id:2,state:'empty'}],'Reset');}
+  catch(e){log('Reset failed: '+e.message);}
+};
+async function pull(){
+  try{
+    const L=await (await fetch('/api/spots')).json();
+    $('spots').innerHTML=L.map(s=>{
+      const cls=s.state==='car'?(s.left<=0?'red':s.paid?'green':'amber'):s.state==='object'?'red':'grey';
+      const label=s.state==='car'?(s.left<=0?'TIME UP':s.paid?'PAID':'UNPAID'):s.state==='object'?'OBJECT':'FREE';
+      return `<div class="status-row"><div><b>P${s.id}</b><div class="reason">${s.state==='car'?(s.paid?'Paid':Math.max(0,s.left)+'s grace'):'No vehicle'}</div></div>
+        <span class="pill ${cls}">${label}</span></div>`;}).join('');
+  }catch(e){$('spots').innerHTML='<div class="muted small">Offline — retrying…</div>';}
+}
+log('Test centre ready. Start with step 1 or 2.');
+pull();setInterval(pull,2000);
+</script></body></html>

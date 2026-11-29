@@ -1,0 +1,8 @@
+fastapi
+uvicorn
+httpx
+numpy
+opencv-python-headless
+onnxruntime
+cryptography
+python-multipart

@@ -1,0 +1,179 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Camera &amp; detector · SpotWatch</title><link rel="stylesheet" href="/static/style.css"></head>
+<body>
+<header class="topbar"><div class="topbar-in">
+  <a class="brand" href="/"><i>P</i><span>SpotWatch<small>Parking monitor</small></span></a>
+  <nav class="nav">
+    <a href="/">Patrol</a><a href="/pay?spot=1">Pay</a>
+    <a class="active" href="/camera">Camera</a><a href="/test">Test</a><a href="/sim">Simulator</a>
+  </nav>
+</div></header>
+<main class="wrap">
+  <div class="page-head"><h1>Camera &amp; detector</h1>
+    <p>Check that parked cars are detected and passing cars are ignored.</p></div>
+  <div class="notice" id="warn" style="display:none">Camera access needs HTTPS. On a phone, open this page over <b>https://</b> and accept the certificate warning.</div>
+  <div class="grid two">
+    <div>
+      <section class="card">
+        <div class="stage">
+          <canvas id="view" width="960" height="540"></canvas>
+          <span class="badge" id="mode-badge">Idle</span>
+        </div>
+        <div class="controls">
+          <button class="btn sm" id="start">▶ Start camera</button>
+          <button class="btn alt sm" id="stop">Stop</button>
+          <button class="btn alt sm" id="auto">Auto-calibrate</button>
+          <button class="btn alt sm" id="tune">Fine-tune corners</button>
+          <button class="btn alt sm" id="reset">Reset tracking</button>
+          <label class="check"><input type="checkbox" id="apply"> Apply to parking timers</label>
+        </div>
+        <div class="stats" id="stats">Idle — start the camera or choose a still image.</div>
+        <details>
+          <summary>Tuning</summary>
+          <div class="tune-grid">
+            <label class="field">Confidence<input type="number" id="conf" step="0.05" min="0.1" max="0.95"></label>
+            <label class="field">Enter (s)<input type="number" id="enter" step="0.1" min="0.2" max="10"></label>
+            <label class="field">Confirm (s)<input type="number" id="confirm" step="0.1" min="0" max="10"></label>
+            <label class="field">Exit (s)<input type="number" id="exit" step="0.1" min="0.2" max="20"></label>
+          </div>
+          <div class="row" style="margin-top:12px"><button class="btn alt sm" id="saveCfg">Save settings</button>
+            <span class="small muted">Lower confidence if cars are missed; raise it if background objects are detected.</span></div>
+        </details>
+      </section>
+      <section class="card" style="margin-top:16px">
+        <b>Test with a still image</b>
+        <div class="row" style="margin-top:10px">
+          <input type="file" id="file" accept="image/*" style="max-width:200px">
+          <input type="text" id="url" placeholder="…or paste an image URL" style="flex:1;min-width:200px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2);color:var(--ink)">
+          <button class="btn alt sm" id="analyze">Analyze</button>
+        </div>
+        <div class="small muted" style="margin-top:8px">A still image shows what the detector sees. Passing-car checks need live video.</div>
+      </section>
+    </div>
+    <div>
+      <section class="card"><b>Spaces</b><div id="spots" style="margin-top:8px"></div></section>
+      <section class="card" style="margin-top:16px"><b>Event log</b><div class="log" id="log" style="margin-top:10px"></div></section>
+    </div>
+  </div>
+</main>
+<video id="video" class="hidden-cam" playsinline muted autoplay></video>
+<script>
+const $=id=>document.getElementById(id),video=$('video'),view=$('view'),g=view.getContext('2d');
+const logEl=$('log'),spotsEl=$('spots'),statsEl=$('stats'),badge=$('mode-badge');
+let source=null,running=false,busy=false,mode='live',spots=[],last=null,tuning=false,dragging=null,confCache={};
+
+function log(s){const d=new Date().toTimeString().slice(0,8);logEl.textContent=`[${d}] ${s}\n`+logEl.textContent;logEl.textContent=logEl.textContent.slice(0,6000);}
+async function api(p,opts){const r=await fetch(p,opts);if(!r.ok){let t=r.statusText;try{t=(await r.json()).detail||t;}catch(e){}throw new Error(t);}return r.json();}
+function setSize(w,h){w=Math.min(1280,w||960);const ratio=(h||540)/(w||960);view.width=w;view.height=Math.round(w*ratio);}
+function drawSource(){if(!source)return false;g.drawImage(source,0,0,view.width,view.height);return true;}
+function rawFrame(){const c=document.createElement('canvas');c.width=view.width;c.height=view.height;
+  c.getContext('2d').drawImage(source,0,0,c.width,c.height);return c.toDataURL('image/jpeg',0.8);}
+function polyPath(pts){g.beginPath();pts.forEach(([x,y],i)=>g[i?'lineTo':'moveTo'](x*view.width,y*view.height));g.closePath();}
+function render(r){
+  for(const s of spots){
+    const d=r?.spots?.[String(s.id)]||{},col=d.state==='car'?'#16a34a':d.state==='object'?'#dc2626':'#f59e0b';
+    polyPath(s.points);g.lineWidth=3;g.strokeStyle=col;g.stroke();g.fillStyle=col+'22';g.fill();
+    const [x,y]=s.points[0];g.fillStyle='rgba(2,6,23,.78)';g.fillRect(x*view.width+4,y*view.height+4,110,26);
+    g.fillStyle='#fff';g.font='bold 14px system-ui';g.fillText(`P${s.id} ${(d.state||'?').toUpperCase()}`,x*view.width+10,y*view.height+22);
+    if(tuning)s.points.forEach(([px,py],i)=>{g.beginPath();g.arc(px*view.width,py*view.height,7,0,7);g.fillStyle=i===0?'#fff':col;g.fill();});
+  }
+  for(const d of r?.detections||[]){
+    const [x1,y1,x2,y2]=d.bbox,veh=['car','truck','bus','motorcycle'].includes(d.class),col=veh?'#22c55e':'#94a3b8';
+    g.strokeStyle=col;g.lineWidth=2;g.strokeRect(x1,y1,x2-x1,y2-y1);
+    g.fillStyle=col;g.font='12px system-ui';g.fillText(`${d.class} ${Math.round(d.conf*100)}%`,x1,y1-4);
+  }
+}
+function showSpots(r){
+  spotsEl.innerHTML=spots.map(s=>{
+    const d=r?.spots?.[String(s.id)]||{},cls=d.state==='car'?'green':d.state==='object'?'red':'amber';
+    const label=d.state==='car'?'OCCUPIED':d.state==='object'?'OBJECT':'EMPTY';
+    return `<div class="status-row"><div><b>P${s.id}</b><div class="reason">${d.reason||'Waiting…'}</div></div>
+      <span class="pill ${cls}">${label}</span></div>`;}).join('')||'<div class="muted small">No spaces configured.</div>';
+}
+async function loadConfig(){
+  try{const c=await api('/api/vision/config');spots=c.spots||[];confCache=c.thresholds||{};
+    $('conf').value=confCache.conf;$('enter').value=confCache.enter_s;
+    $('confirm').value=confCache.confirm_s??0.4;$('exit').value=confCache.exit_s;
+    showSpots(null);log(`Loaded ${spots.length} space(s), model ${c.model}.`);
+  }catch(e){log('Config error: '+e.message);}
+}
+async function tick(){
+  if(!running)return;
+  if(source&&!busy&&video.readyState>=2){
+    busy=true;
+    try{
+      drawSource();const img=rawFrame();
+      const r=await api('/api/vision/observe',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({image:img,still:false,apply:$('apply').checked})});
+      last=r;drawSource();render(r);showSpots(r);
+      statsEl.textContent=`${r.ms} ms · ${r.detections.length} detection(s) · ${r.width}×${r.height}${r.apply?' · applying to timers':''}`;
+      for(const [sid,d] of Object.entries(r.spots))if(d.changed)log(`P${sid}: ${d.state.toUpperCase()} — ${d.reason}`);
+    }catch(e){statsEl.textContent='Error: '+e.message;log('Frame error: '+e.message);}
+    busy=false;
+  }
+  setTimeout(tick,180);
+}
+const detector_reset=()=>api('/api/vision/reset',{method:'POST'}).catch(()=>{});
+$('start').onclick=async()=>{
+  if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia){log('Camera needs HTTPS or localhost.');return;}
+  try{
+    await detector_reset();
+    const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false});
+    video.srcObject=stream;await video.play();source=video;mode='live';running=true;
+    setSize(video.videoWidth,video.videoHeight);$('start').classList.add('on');
+    badge.className='badge live';badge.textContent='Live';
+    log(`Camera started ${video.videoWidth}×${video.videoHeight}.`);tick();
+  }catch(e){log('Camera failed: '+e.message);}
+};
+$('stop').onclick=()=>{running=false;video.srcObject?.getTracks().forEach(t=>t.stop());video.srcObject=null;
+  $('start').classList.remove('on');badge.className='badge';badge.textContent='Stopped';log('Stopped.');};
+$('auto').onclick=async()=>{
+  if(!source){log('Start the camera or load an image first.');return;}
+  try{const r=await api('/api/vision/auto',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({image:rawFrame()})});
+    spots=r.spots||[];showSpots(null);log(`Calibrated (${r.calibration.method}).`);
+  }catch(e){log('Calibration failed: '+e.message);}
+};
+$('tune').onclick=()=>{tuning=!tuning;$('tune').classList.toggle('on',tuning);
+  log(tuning?'Drag the white corner handles; each spot saves when you release.':'Fine-tune off.');};
+async function saveCorners(){try{await api('/api/vision/spots',{method:'PUT',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({spots})});log('Corners saved.');}catch(e){log('Save failed: '+e.message);}}
+view.addEventListener('pointerdown',e=>{
+  if(!tuning)return;const r=view.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height;
+  let best=null,dist=0.06;
+  for(const s of spots)s.points.forEach(([px,py],i)=>{const d=Math.hypot(px-x,py-y);if(d<dist){dist=d;best={s,i};}});
+  if(best){dragging=best;view.setPointerCapture(e.pointerId);}
+});
+view.addEventListener('pointermove',e=>{
+  if(!dragging)return;const r=view.getBoundingClientRect();
+  dragging.s.points[dragging.i]=[+((e.clientX-r.left)/r.width).toFixed(4),+((e.clientY-r.top)/r.height).toFixed(4)];
+  drawSource();render(last);
+});
+view.addEventListener('pointerup',e=>{if(dragging){dragging=null;saveCorners();}});
+$('reset').onclick=async()=>{await detector_reset();log('Tracking history cleared.');};
+async function analyze(body,label){
+  try{
+    running=false;badge.className='badge';badge.textContent='Still image';
+    const isUrl=!!body.url;
+    const r=isUrl?await api('/api/vision/observe_url',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({url:body.url})})
+      :await api('/api/vision/observe',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({image:body.image,still:true,apply:false})});
+    last=r;const src=isUrl?r.image:body.image;
+    if(src)await new Promise((ok,bad)=>{const im=new Image();im.onload=()=>{source=im;mode='still';
+      setSize(im.naturalWidth,im.naturalHeight);ok();};im.onerror=bad;im.src=src;});
+    drawSource();render(r);showSpots(r);
+    statsEl.textContent=`${r.ms} ms · ${r.detections.length} detection(s) · still image`;
+    log(`${label}: ${Object.entries(r.spots).map(([k,v])=>`P${k}=${v.state}`).join(', ')}`);
+  }catch(e){log(label+' failed: '+e.message);}
+}
+$('file').onchange=e=>{const f=e.target.files[0];if(!f)return;const rd=new FileReader();
+  rd.onload=()=>analyze({image:rd.result},'Uploaded image');rd.readAsDataURL(f);};
+$('analyze').onclick=()=>{const u=$('url').value.trim();if(!u){log('Choose a file or paste a URL.');return;}analyze({url:u},'Image URL');};
+$('saveCfg').onclick=async()=>{try{const c=await api('/api/vision/config',{method:'PUT',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({conf:+$('conf').value,enter_s:+$('enter').value,confirm_s:+$('confirm').value,exit_s:+$('exit').value})});
+  confCache=c.thresholds;log('Settings saved.');}catch(e){log('Save failed: '+e.message);}};
+if(location.protocol==='http:'&&!['localhost','127.0.0.1'].includes(location.hostname))$('warn').style.display='block';
+loadConfig();
+</script></body></html>
